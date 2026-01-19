@@ -8,7 +8,7 @@ from flask_swagger import swagger
 from flask_cors import CORS
 from utils import APIException, generate_sitemap
 from admin import setup_admin
-from models import db, User, People, Planet, FavoritePeople, FavoritePlanet
+from models import db, User, People, Planet, Favorites
 # from models import Person
 
 app = Flask(__name__)
@@ -26,7 +26,7 @@ MIGRATE = Migrate(app, db)
 db.init_app(app)
 CORS(app)
 setup_admin(app)
-CURRENT_USER_ID = 1
+
 
 
 
@@ -50,12 +50,12 @@ def sitemap():
 def get_all_user():
     try:
 
-        query_results = User.query.all()
+        all_users = User.query.all()
 
-        if not query_results:
+        if not all_users:
             return jsonify({"msg": "Usuarios no encontrados"}), 400
 
-        results = list(map(lambda item: item.serialize(), query_results))
+        results = list(map(lambda item: item.serialize(), all_users))
 
         response_body = {
             "msg": "La solicitud fue exitosa ",
@@ -67,6 +67,7 @@ def get_all_user():
     except Exception as e:
         print(f"Error al obtener usuarios: {e}")
         return jsonify({"msg": "Internal Server Error", "error": str(e)}), 500
+
 
 
 @app.route('/people', methods=['GET'])
@@ -90,6 +91,7 @@ def get_all_people():
     except Exception as e:
         print(f"Error al obtener los personajes: {e}")
         return jsonify({"msg": "Internal Server Error", "error": str(e)}), 500
+    
 
 
 @app.route('/planets', methods=['GET'])
@@ -157,109 +159,115 @@ def planets_by_id(planets_id):
         return jsonify({"msg": "Internal Server Error", "error": str(e)}), 500
 
 
-@app.route('/users/favorites', methods=['GET'])
-def list_favorites():
-  try:
-        
-        user = User.query.get(CURRENT_USER_ID)
-        if not user:
-            return jsonify({"msg": "Usuario no encontrado"}), 404
+@app.route("/users/<int:user_id>/favorites", methods=["GET"])
+def get_user_favorites(user_id):
+    user = User.query.get(user_id)
+    if not user:
+        return jsonify({"msg": "User not found"}), 404
 
-        planets = [fav.serialize()
-               for fav in user.favorites_planets if fav.serialize()]
-        people = [fav.serialize()
-              for fav in user.favorites_people if fav.serialize()]
+    response = []
 
-        return jsonify({
-         "user_id": user.id,
-         "favorites": {
-         "planets": planets,
-         "people": people
-        }
-    }), 200
+    for fav in user.favorites:
+        if fav.people:
+            response.append({
+                "type": "people",
+                "data": fav.people.serialize()
+            })
+        if fav.planet:
+            response.append({
+                "type": "planet",
+                "data": fav.planet.serialize()
+            })
 
-  except Exception as e:
-       print(f"Error al obtener los planetas: {e}")
-       return jsonify({"msg": "Internal Server Error", "error": str(e)}), 500
+    return jsonify(response), 200
+
   
 
-@app.route('/favorite/planet/<int:planet_id>', methods=['POST'])
-def add_favorite_planet(planet_id):
-  try:  
-    
+@app.route("/users/<int:user_id>/favorite/planet/<int:planet_id>", methods=["POST"])
+def add_user_favorite_planet(user_id, planet_id):
+    user = User.query.get(user_id)
+    if not user:
+        return jsonify({"msg": "Usuario no encontrado"}), 404
+
     planet = Planet.query.get(planet_id)
     if not planet:
-        return jsonify({"msg": "Planeta no existe"}), 404
-    
-   
-    existing_fav = FavoritePlanet.query.filter_by(user_id=CURRENT_USER_ID, planet_id=planet_id).first()
-    if existing_fav:
-        return jsonify({"msg": "Este planeta ya está en favoritos"}), 400
+        return jsonify({"msg": "Planeta no encontrado"}), 404
 
-    new_fav = FavoritePlanet(user_id=CURRENT_USER_ID, planet_id=planet_id)
-    db.session.add(new_fav)
+    exists = Favorites.query.filter_by(
+        id_user=user_id,
+        id_planet=planet_id
+    ).first()
+
+    if exists:
+        return jsonify({"msg": "El planeta ya está en favoritos"}), 400
+
+    fav = Favorites(id_user=user_id, id_planet=planet_id)
+    db.session.add(fav)
     db.session.commit()
-    return jsonify({"msg": "Planeta añadido a favoritos"}), 201
-  
-  except Exception as e:
-       print(f"Error al obtener los planetas: {e}")
-       return jsonify({"msg": "Internal Server Error", "error": str(e)}), 500
-  
 
-@app.route('/favorite/planet/<int:people_id>', methods=['POST'])
-def add_favorite_people(people_id):
-  try:  
-    
-    planet = People.query.get(people_id)
-    if not planet:
-        return jsonify({"msg": "Personaje no existe"}), 404
-    
-   
-    existing_fav = FavoritePeople.query.filter_by(user_id=CURRENT_USER_ID, people_id=people_id).first()
-    if existing_fav:
-        return jsonify({"msg": "Este personaje ya está en favoritos"}), 400
+    return jsonify({"msg": "Planeta agregado a favoritos"}), 201
 
-    new_fav = FavoritePeople(user_id=CURRENT_USER_ID, people_id=people_id)
-    db.session.add(new_fav)
+       
+  
+@app.route("/users/<int:user_id>/favorite/people/<int:people_id>", methods=["POST"])
+def add_user_favorite_people(user_id, people_id):
+    user = User.query.get(user_id)
+    if not user:
+        return jsonify({"msg": "Usuario no encontrado"}), 404
+
+    person = People.query.get(people_id)
+    if not person:
+        return jsonify({"msg": "Personaje no encontrado"}), 404
+    exists = Favorites.query.filter_by(
+        id_user=user_id,
+        id_people=people_id
+    ).first()
+
+    if exists:
+        return jsonify({"msg": "Personaje ya está en favoritos"}), 400
+
+    fav = Favorites(id_user=user_id, id_people=people_id)
+    db.session.add(fav)
     db.session.commit()
-    return jsonify({"msg": "Personaje añadido a favoritos"}), 201
-  
-  except Exception as e:
-       print(f"Error al obtener los personajes: {e}")
-       return jsonify({"msg": "Internal Server Error", "error": str(e)}), 500
-  
 
-@app.route('/favorite/planet/<int:planet_id>', methods=['DELETE'])
-def delete_favorite_planet(planet_id):
-  try:  
-    fav = FavoritePlanet.query.filter_by(user_id=CURRENT_USER_ID, planet_id=planet_id).first()
+    return jsonify({"msg": "Personaje agregado a favoritos"}), 201
+
+
+@app.route("/users/<int:user_id>/favorite/planet/<int:planet_id>", methods=["DELETE"])
+def delete_user_favorite_planet(user_id, planet_id):
+    fav = Favorites.query.filter_by(
+        id_user=user_id,
+        id_planet=planet_id
+    ).first()
+
     if not fav:
         return jsonify({"msg": "Planeta favorito no encontrado"}), 404
 
     db.session.delete(fav)
     db.session.commit()
-    return jsonify({"msg": "Planeta favorito eliminado"}), 200
-  
-  except Exception as e:
-       print(f"Error al eliminar los planetas: {e}")
-       return jsonify({"msg": "Internal Server Error", "error": str(e)}), 
+
+    return jsonify({"msg": "Planeta eliminado"}), 200
 
 
-@app.route('/favorite/people/<int:people_id>', methods=['DELETE'])
-def delete_favorite_people(people_id):
-  try:  
-    fav = FavoritePeople.query.filter_by(user_id=CURRENT_USER_ID, people_id=people_id).first()
+
+@app.route("/users/<int:user_id>/favorite/people/<int:people_id>", methods=["DELETE"])
+def delete_user_favorite_people(user_id, people_id):
+    fav = Favorites.query.filter_by(
+        id_user=user_id,
+        id_people=people_id
+    ).first()
+
     if not fav:
         return jsonify({"msg": "Personaje favorito no encontrado"}), 404
 
     db.session.delete(fav)
     db.session.commit()
-    return jsonify({"msg": "Personaje favorito eliminado"}), 200
-  
-  except Exception as e:
-       print(f"Error al eliminar los personajes: {e}")
-       return jsonify({"msg": "Internal Server Error", "error": str(e)}), 500
-  
+
+    return jsonify({"msg": "Personaje eliminado"}), 200
+
+
+
+
 
 
 

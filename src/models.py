@@ -1,5 +1,5 @@
-from flask_sqlalchemy import SQLAlchemy
-from sqlalchemy import String, Boolean
+from flask_sqlalchemy import SQLAlchemy 
+from sqlalchemy import String, Boolean, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from typing import List
 
@@ -8,18 +8,16 @@ db = SQLAlchemy()
 class User(db.Model):
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
-    password: Mapped[str] = mapped_column(nullable=False)
+    password: Mapped[str] = mapped_column(String(320), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean(), nullable=False)
-    favorites_planets = Mapped[List["FavoritePlanet"]] = relationship(back_populates='user')
-    favorites_people = Mapped[List["FavoritePeople"]] = relationship(back_populates='user')
-
+    favorites: Mapped[List["Favorites"]] = relationship(back_populates='user')
 
     def serialize(self):
         return {
             "id": self.id,
             "email": self.email,
-            # do not serialize the password, its a security breach
         }
+
 
 class People(db.Model):
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -30,7 +28,7 @@ class People(db.Model):
     height: Mapped[str] = mapped_column(String(120), nullable=False)
     mass: Mapped[str] = mapped_column(String(60), nullable=False)
     skin_color: Mapped[str] = mapped_column(String(40), nullable=False)
-    
+    favorites: Mapped[List["Favorites"]] = relationship(back_populates='people')
 
 
     def serialize(self):
@@ -56,7 +54,7 @@ class Planet(db.Model):
     orbital_period: Mapped[str] = mapped_column(String(120), nullable=False)
     rotation_period: Mapped[int] = mapped_column(String(120), nullable=False)
     terrain: Mapped[int] = mapped_column(String(120), nullable=False)
-    
+    favorites: Mapped[List["Favorites"]] = relationship(back_populates='planet')
 
 
     def serialize(self):
@@ -72,20 +70,19 @@ class Planet(db.Model):
 
         }
 
-class FavoritePlanet(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
-    planet_id = db.Column(db.Integer, db.ForeignKey('planet.id'), nullable=False)
+class Favorites(db.Model):
+    id : Mapped[int]= mapped_column(primary_key=True)
+    id_user : Mapped[int]= mapped_column(ForeignKey("user.id"))
+    id_people : Mapped[int]= mapped_column(ForeignKey("people.id"), nullable=True)
+    id_planet : Mapped[int]= mapped_column(ForeignKey("planet.id"), nullable=True)
 
-    def serialize(self):
-        planet = Planet.query.get(self.planet_id)
-        return planet.serialize() if planet else None
+    user = relationship("User", back_populates="favorites")
+    people = relationship("People", back_populates="favorites")
+    planet = relationship("Planet", back_populates="favorites")
 
-class FavoritePeople(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
-    people_id = db.Column(db.Integer, db.ForeignKey('people.id'), nullable=False)
-
-    def serialize(self):
-        people = People.query.get(self.people_id)
-        return people.serialize() if people else None
+    def __repr__(self):
+        if self.id_people:
+            return f" Personaje Favorito {self.id_people}"
+        if self.id_planet:
+            return f"Planeta Favorito {self.id_planet}"
+        return "Favorite"
